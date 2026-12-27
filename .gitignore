@@ -1,0 +1,3 @@
+.venv/
+shield.db
+__pycache__/

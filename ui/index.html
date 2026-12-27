@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MCP-Shield</title>
+<script src="https://cdn.tailwindcss.com/3.4.17"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 font-sans p-4 md:p-6">
+<header class="flex flex-wrap items-center justify-between gap-3">
+  <div><h1 class="text-2xl font-bold">🛡️ MCP-Shield</h1>
+  <p class="text-slate-400 text-sm">Built for ForgeHacks Dec 2026 • AI + Cybersecurity Track • <span id="engine"></span></p></div>
+  <div class="flex gap-2 text-sm font-semibold">
+    <button onclick="post('/api/demo/benign')" class="bg-emerald-600 rounded px-3 py-2">Simulate Benign Call</button>
+    <button onclick="post('/api/demo/attack')" class="bg-red-600 rounded px-3 py-2">Simulate Rug-Pull Attack</button>
+    <button onclick="post('/api/reset')" class="border border-slate-600 rounded px-3 py-2">Reset Demo</button>
+  </div>
+</header>
+<p id="error" class="text-red-400 mt-2" role="alert"></p>
+<section id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-3 my-4"></section>
+<main class="grid lg:grid-cols-3 gap-4">
+  <div><h2 class="font-semibold mb-2">Live event feed</h2><div id="feed" class="space-y-2 max-h-[70vh] overflow-auto"></div></div>
+  <div id="detail" class="lg:col-span-2"></div>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const color = {SAFE:'bg-emerald-900 text-emerald-200', WARNING:'bg-amber-900 text-amber-200', CRITICAL:'bg-red-800 text-red-100'};
+let events = [], selected = null, pinned = false, last = '';
+
+async function post(url) {
+  const r = await fetch(url, {method:'POST', headers:{'X-Shield':'dashboard'}});
+  $('error').textContent = r.ok ? '' : (await r.json().catch(() => ({}))).detail || 'Request failed';
+  pinned = url.includes('/events/');
+  await refresh();
+}
+function pick(id) { selected = id; pinned = true; render(); }
+
+function pane(title, lines) {
+  return `<div class="min-w-0"><h4 class="text-slate-400 text-sm mb-1">${title}</h4><pre class="bg-black rounded p-3 text-xs whitespace-pre-wrap break-words">${lines}</pre></div>`;
+}
+function render() {
+  $('feed').innerHTML = events.map(e => `<button onclick="pick('${e.id}')" class="w-full text-left rounded p-3 border ${e.id===selected?'border-sky-400':'border-slate-700'} bg-slate-900">
+    <div class="flex justify-between"><b>${esc(e.tool)} <span class="text-slate-500 font-normal">${e.kind}</span></b><span>${e.status}</span></div>
+    <div class="flex gap-2 text-xs mt-1"><span class="rounded px-2 ${color[e.severity]}">${e.severity} ${e.risk_score}/100</span><code class="text-slate-400">sha256:${e.hash.slice(0,12)}</code></div></button>`).join('')
+    || '<p class="text-slate-500">No calls yet. Press “Simulate Benign Call”.</p>';
+  const e = events.find(x => x.id === selected);
+  if (!e) { $('detail').innerHTML = ''; return; }
+  const side = skip => e.diff.filter(l => l.op !== skip).map(l =>
+    `<div class="${l.op==='+'?'bg-red-700 text-white':l.op==='-'?'bg-slate-700':''}">${esc(l.text)}</div>`).join('');
+  let payload = esc(e.payload || 'Held before execution: no output.');
+  for (const f of e.flagged) payload = payload.split(esc(f)).join(`<mark class="bg-red-700 text-white">${esc(f)}</mark>`);
+  const actions = e.status === 'QUARANTINED' ? `<div class="flex gap-2 my-3">
+    <button onclick="post('/api/events/${e.id}/block')" class="bg-red-600 rounded px-5 py-2 font-bold">Block</button>
+    <button onclick="post('/api/events/${e.id}/approve')" class="border border-amber-400 text-amber-300 rounded px-5 py-2">Approve</button></div>` : '';
+  $('detail').innerHTML = `<h2 class="font-semibold">Inspector: ${e.status}</h2>${actions}
+    <ul class="list-disc ml-5 text-sm my-2">${e.reasons.map(r => `<li>${esc(r)}</li>`).join('') || '<li>Matches trusted baseline</li>'}</ul>
+    <p class="text-xs font-mono text-slate-400 break-all">trusted ${e.baseline_hash}<br>current ${e.hash}</p>
+    <div class="grid md:grid-cols-2 gap-3 my-3">${pane('Trusted schema', side('+'))}${pane('Current schema', side('-'))}</div>
+    ${pane('Tool output', payload)}`;
+}
+async function refresh() {
+  try {
+    const d = await (await fetch('/api/events')).json();
+    const text = JSON.stringify(d) + pinned;
+    if (text === last) return;
+    last = text; events = d.events; $('engine').textContent = d.engine;
+    const held = events.find(e => e.status === 'QUARANTINED');
+    if (!pinned || !events.some(e => e.id === selected)) selected = (held || events[0])?.id;
+    $('stats').innerHTML = [['Total calls','total','text-sky-300'],['Allowed','allowed','text-emerald-300'],['Quarantined','quarantined','text-amber-300'],['Blocked','blocked','text-red-400']]
+      .map(([n,k,c]) => `<div class="bg-slate-900 rounded p-3"><div class="text-3xl font-bold ${c}">${d.stats[k]}</div>${n}</div>`).join('');
+    render();
+  } catch { $('error').textContent = 'Gateway unreachable. Is run_demo.sh still running?'; }
+}
+refresh(); setInterval(refresh, 1500);
+</script>
+</body>
+</html>
