@@ -48,3 +48,8 @@ Approve releases one call only and never replaces the baseline. Approving a held
 - Only traffic sent through the gateway is protected.
 - The dashboard has no authentication. An agent with local network access could call the approve API, so run it for demos only.
 - The attack and secrets are simulated. The mock server never reads your files.
+
+## Ubuntu / Debian setup
+
+    python3 -m venv .venv && source .venv/bin/activate
+    pip install -r requirements.txt && bash run_demo.sh
